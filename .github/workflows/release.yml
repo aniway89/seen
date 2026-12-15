@@ -89,10 +89,13 @@ jobs:
             export DYLD_LIBRARY_PATH="/opt/homebrew/lib"
           fi
 
-          # Build backend with facial recognition on all platforms
-          # Windows uses image+webp crates instead of libvips for thumbnails (via cfg(target_env = "msvc"))
-          # but facial recognition (ort + ndarray) works on all platforms
-          cargo build --release --target ${{ matrix.rust_target }} --features facial-recognition
+          # Windows MSVC cannot currently link ort-sys without a preinstalled
+          # ONNX Runtime library. Keep facial recognition on Linux/macOS.
+          if [[ "${{ matrix.os }}" == "windows-latest" ]]; then
+            cargo build --release --target ${{ matrix.rust_target }} --no-default-features
+          else
+            cargo build --release --target ${{ matrix.rust_target }} --features facial-recognition
+          fi
 
       - name: Copy backend to Tauri binaries folder
         shell: bash

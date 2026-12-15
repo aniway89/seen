@@ -43,7 +43,7 @@ jobs:
         shell: pwsh
         env:
           RUST_BACKTRACE: "full"
-        run: cargo build --release -vv
+        run: cargo build --release --no-default-features -vv
 
       # 6. Prepare Tauri sidecar
       - name: Prepare Tauri sidecar
