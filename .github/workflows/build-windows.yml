@@ -10,13 +10,15 @@ permissions:
 jobs:
   build-windows:
     name: Build Windows NSIS Installer
-    runs-on: windows-latest
+    runs-on: windows-2022
     timeout-minutes: 90
 
     steps:
+      # 1. Download source code
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      # 2. Install Node.js
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
@@ -24,21 +26,26 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
+      # 3. Install Rust
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      # 4. Configure Visual Studio C++ compiler
+      - name: Setup MSVC environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      # 5. Build Rust backend (only once)
       - name: Build Rust backend
         shell: pwsh
         env:
           RUST_BACKTRACE: "full"
         run: cargo build --release -vv
 
-      - name: Setup MSVC environment
-        uses: ilammy/msvc-dev-cmd@v1
-        with:
-          arch: x64
-
-      - name: Build Rust backend
-        run: cargo build --release
-        shell: pwsh
-
+      # 6. Prepare Tauri sidecar
       - name: Prepare Tauri sidecar
         shell: pwsh
         run: |
@@ -46,7 +53,7 @@ jobs:
           $destination = "frontend/src-tauri/binaries/seen-backend-x86_64-pc-windows-msvc.exe"
 
           if (!(Test-Path $source)) {
-            throw "Backend executable was not generated: $source"
+            throw "Backend executable not found: $source"
           }
 
           New-Item -ItemType Directory -Force `
@@ -58,36 +65,47 @@ jobs:
             throw "Tauri sidecar copy failed."
           }
 
+          Write-Host "Sidecar prepared successfully."
+
+      # 7. Install frontend dependencies
       - name: Install frontend dependencies
         working-directory: frontend
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
 
+      # 8. Build Windows NSIS installer
       - name: Build Windows installer
         working-directory: frontend
         shell: pwsh
         env:
           VITE_BUILD_TAURI: "1"
           VITE_ENABLE_FILE_BROWSER: "0"
-          TAURI_CONFIG: ""
         run: npm run tauri:build -- --bundles nsis
 
+      # 9. Verify installer
       - name: Verify installer
         shell: pwsh
         run: |
-          $installer = Get-ChildItem `
-            "frontend/src-tauri/target/release/bundle/nsis" `
-            -Filter "*-setup.exe" `
-            -File
+          $installerPath = "frontend/src-tauri/target/release/bundle/nsis"
 
-          if (!$installer) {
-            throw "NSIS installer was not generated."
+          if (!(Test-Path $installerPath)) {
+            throw "NSIS output directory not found."
           }
 
-          Write-Host "Installer generated:"
-          $installer | ForEach-Object {
-            Write-Host $_.FullName
+          $installers = @(
+            Get-ChildItem $installerPath -Filter "*-setup.exe" -File
+          )
+
+          if ($installers.Count -eq 0) {
+            throw "No Windows installer was generated."
           }
 
+          Write-Host "Generated installer(s):"
+
+          foreach ($installer in $installers) {
+            Write-Host $installer.FullName
+          }
+
+      # 10. Upload installer
       - name: Upload Windows installer
         uses: actions/upload-artifact@v4
         with:
